@@ -22,6 +22,7 @@ const TypingResultRepository = require('./infrastructure/repositories/TypingResu
 const TypingTextRepository = require('./infrastructure/repositories/TypingTextRepository');
 const UserRepository = require('./infrastructure/repositories/UserRepository');
 const UserRoleRepository = require('./infrastructure/repositories/UserRoleRepository');
+const StagedWordRepository = require('./infrastructure/repositories/StagedWordRepository');
 
 //controllers
 const ChapterController = require('./interfaces/controllers/ChapterController');
@@ -38,6 +39,7 @@ const FlashcardController = require('./interfaces/controllers/FlashcardControlle
 const TypingTextController = require('./interfaces/controllers/TypingTextController');
 const TypingResultController = require('./interfaces/controllers/TypingResultController');
 const AIController = require('./interfaces/controllers/AIController');
+const StagedWordController = require('./interfaces/controllers/StagedWordController');
 const HealthController = require('./interfaces/controllers/HealthController');
 
 
@@ -140,6 +142,12 @@ const SequelizeUnitOfWork = require('./infrastructure/unitOfWork/SequelizeUnitOf
 const AutoSubmitAttemptsJob = require('./infrastructure/jobs/autoSubmitAttempts');
 const GenerateQuiz = require('./usecases/ai/GenerateQuiz');
 const CheckHealth = require('./usecases/health/CheckHealth');
+const StageWord = require('./usecases/stagedWord/StageWord');
+const GetStagedWords = require('./usecases/stagedWord/GetStagedWords');
+const UpdateStagedWord = require('./usecases/stagedWord/UpdateStagedWord');
+const DeleteStagedWord = require('./usecases/stagedWord/DeleteStagedWord');
+const DefineStagedWords = require('./usecases/stagedWord/DefineStagedWords');
+const PromoteStagedWords = require('./usecases/stagedWord/PromoteStagedWords');
 const openRouterService = require('./infrastructure/services/ai/OpenRouterService');
 
 
@@ -275,6 +283,7 @@ container.register({
   typingResultRepository: asClass(TypingResultRepository).singleton(),
   typingTextRepository: asClass(TypingTextRepository).singleton(),
   userRoleRepository: asClass(UserRoleRepository).singleton(),
+  stagedWordRepository: asClass(StagedWordRepository).singleton(),
   chapterController: asClass(ChapterController).singleton(),
   authController: asClass(AuthController).singleton(),
   subjectController: asClass(SubjectController).singleton(),
@@ -289,10 +298,17 @@ container.register({
   typingTextController: asClass(TypingTextController).singleton(),
   typingResultController: asClass(TypingResultController).singleton(),
   aiController: asClass(AIController).singleton(),
+  stagedWordController: asClass(StagedWordController).singleton(),
   healthController: asClass(HealthController).singleton(),
   autoSubmitAttemptsJob: asClass(AutoSubmitAttemptsJob).singleton(),
   generateQuiz: asClass(GenerateQuiz).singleton(),
   checkHealth: asClass(CheckHealth).singleton(),
+  stageWord: asClass(StageWord).singleton(),
+  getStagedWords: asClass(GetStagedWords).singleton(),
+  updateStagedWord: asClass(UpdateStagedWord).singleton(),
+  deleteStagedWord: asClass(DeleteStagedWord).singleton(),
+  defineStagedWords: asClass(DefineStagedWords).singleton(),
+  promoteStagedWords: asClass(PromoteStagedWords).scoped(),
   openRouterService: asValue(openRouterService),
 
   

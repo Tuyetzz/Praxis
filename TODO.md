@@ -111,7 +111,53 @@ Response mong đợi:
 
 ---
 
-## 3. Trang "Tìm nguồn tham khảo" (Search & Read)
+## 3. Word Inbox (staging trong deck) — SPEC ĐÃ CHỐT, chưa code
+
+**Mục tiêu:** gặp từ mới khi chơi game/xem phim → lưu trong ~2 giây, định nghĩa sau bằng AI theo lô.
+
+Chi tiết đầy đủ: xem mục **"Word Inbox (planned)"** ở `README.md` (root) và
+**"Staged word (Word Inbox)"** ở `backend/README.md`.
+
+**Tóm tắt quyết định thiết kế:**
+
+- **Staging nằm trong deck**, không có inbox toàn cục. Deck đã là một bucket có
+  tên → không cần thêm khái niệm `source` hay CRUD cho nó.
+- **Không có status `added`.** Promote tạo card + xoá row staged trong cùng
+  transaction → một từ không bao giờ lưu 2 chỗ.
+- **`define` không ghi DB** — trả proposal để review, giống luồng AI quiz hiện có.
+  Discard → từ về `pending`, không xoá (không mất capture).
+- **Chọn ngôn ngữ định nghĩa** bằng dropdown, nhớ trong `localStorage`. Không cố
+  định tiếng Anh — cùng một từ có thể hiểu khác nhau giữa nghĩa thông thường và
+  nghĩa chuyên ngành.
+- **Không có `translation`.** Card giữ đúng 2 mặt: front và back. Ví dụ / từ loại
+  gộp vào back text.
+
+**Việc cần làm:**
+
+- [ ] `staged_words` model + association trong `models/index.js`
+- [ ] `StagedWord` entity, mapper, repository
+- [ ] 6 usecase: Stage, List, Update, Delete, Define, Promote
+- [ ] `StagedWordController` + `stagedWordRoutes.js` (static paths trước `/:id`)
+- [ ] 5 permission slug mới + **grant cho role nền trong `SeedSystemData.js`**
+- [ ] Container: repository + 6 usecase + controller (`promote` dùng `.scoped()` vì có transaction)
+- [ ] Unit test theo pattern `test/unit/usecases/CreateChapter.test.js`
+- [ ] FE: `api/stagedWords.ts`, `types/stagedWord.ts`, `types/speech.d.ts`
+- [ ] FE: `hooks/useSpeechRecognition.ts` (tạo `src/hooks/` — chưa có)
+- [ ] FE: `StagedWordsPanel.tsx` + `StagedWordsReviewModal.tsx`, render trong `FlashcardStudyPage`
+
+**Bẫy đã biết:**
+
+- **TypeScript không có type cho `SpeechRecognition`.** `new SpeechRecognition()`
+  sẽ **fail `tsc -b`** nếu không thêm ambient declaration. Đây là thứ dễ mất 30
+  phút debug.
+- **Seed chỉ cấp permission cho `superadmin`** — đúng cái bẫy đã làm
+  `ai:generate_quiz` không dùng được. Phải grant cho `admin`/`teacher`/`student`.
+- **Không có migration.** `sequelize.sync({ alter: false })` tạo được bảng mới
+  nhưng **không thêm cột vào bảng cũ** → đổi cột sau này phải `ALTER TABLE` tay.
+
+---
+
+## 4. Trang "Tìm nguồn tham khảo" (Search & Read)
 
 ### Mục đích
 
@@ -151,7 +197,7 @@ User đang làm bài tập / assignment → cần tìm tài liệu tham khảo (
 
 ---
 
-## 4. Các việc khác đang chờ (từ ARCHITECTURE.md)
+## 5. Các việc khác đang chờ (từ ARCHITECTURE.md)
 
 - [ ] Global error handler (Express) thay vì try/catch rải rác
 - [ ] Bật rateLimiter, CORS đọc từ env
@@ -165,7 +211,7 @@ User đang làm bài tập / assignment → cần tìm tài liệu tham khảo (
 
 ---
 
-## 5. Ý tưởng mở rộng (backlog)
+## 6. Ý tưởng mở rộng (backlog)
 
 - [ ] Spaced repetition cho flashcard (dùng `nextReview` field đã có)
 - [ ] Leaderboard realtime (WebSocket / SSE) cho typing

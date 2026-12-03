@@ -61,7 +61,13 @@ export function Field({ label, hint, error, children }: FieldProps) {
   );
 }
 
-export function Input({ className = "", ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+// React 19 passes `ref` as a normal prop and the spread forwards it to the
+// element, but the HTML attribute types do not declare it — so it is added here
+// to keep call sites type-safe. Same treatment as Textarea below.
+export function Input({
+  className = "",
+  ...rest
+}: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input className={`${CONTROL_BASE} ${className}`} {...rest} />;
 }
 

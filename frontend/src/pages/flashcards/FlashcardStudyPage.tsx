@@ -9,8 +9,10 @@ import {
   FileDown,
   Pencil,
   Plus,
+  Search,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { getFlashcardDeckById } from "../../api/flashcardDecks";
 import {
@@ -23,13 +25,14 @@ import {
 } from "../../api/flashcards";
 import type { Flashcard } from "../../types/flashcard";
 import type { FlashcardDeck } from "../../types/flashcardDeck";
+import StagedWordsPanel from "../../components/StagedWordsPanel";
 import PageShell from "../../components/PageShell";
 import Card from "../../components/ui/Card";
 import Alert from "../../components/ui/Alert";
 import Badge from "../../components/ui/Badge";
 import Button from "../../components/ui/Button";
 import Modal from "../../components/ui/Modal";
-import { Field, Textarea } from "../../components/ui/Field";
+import { Field, Input, Textarea } from "../../components/ui/Field";
 import { EmptyState, LoadingState } from "../../components/ui/States";
 
 const IMPORT_EXAMPLE_URL = "/flashcard-import-example.txt";
@@ -89,6 +92,7 @@ export default function FlashcardStudyPage() {
   // Inline edit
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingFront, setEditingFront] = useState("");
+  const [search, setSearch] = useState("");
   const [editingBack, setEditingBack] = useState("");
 
   // Import / export
@@ -135,6 +139,33 @@ export default function FlashcardStudyPage() {
     if (cards.length === 0) return null;
     return cards[Math.min(currentIndex, cards.length - 1)];
   }, [cards, currentIndex]);
+
+  /**
+   * Filter the card list client-side.
+   *
+   * The whole deck is already in memory, so a request per keystroke would be
+   * slower and no more correct. Searches both sides, case-insensitively, and
+   * keeps the original order so result positions stay stable while typing.
+   */
+  const filteredCards = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return cards;
+
+    return cards.filter(
+      (card) =>
+        card.frontText.toLowerCase().includes(query) ||
+        card.backText.toLowerCase().includes(query)
+    );
+  }, [cards, search]);
+
+  const isSearching = search.trim().length > 0;
+
+  /** Deck position per card id, so a filtered list does not renumber cards. */
+  const cardNumberById = useMemo(() => {
+    const map = new Map<string, number>();
+    cards.forEach((card, i) => map.set(card.id, i + 1));
+    return map;
+  }, [cards]);
 
   function nextCard() {
     if (cards.length === 0) return;
@@ -333,15 +364,30 @@ export default function FlashcardStudyPage() {
         </Alert>
       )}
 
-      {/* Sidebar left, content right on wide screens; stacked on mobile. */}
-      <div className="grid gap-5 lg:grid-cols-[340px_1fr] lg:items-start">
-        {/* ---------- LEFT: create + import ---------- */}
-        <div className="grid gap-4 lg:sticky lg:top-24">
+      {/*
+        Layout intent:
+          - Top row: the two ways of GETTING words into the deck, side by side,
+            so neither reads as a step of the other.
+          - Below: the deck's own content (study + all cards), full width.
+      */}
+      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+        <StagedWordsPanel
+          deckId={deckId}
+          cards={cards}
+          onCardsCreated={(created) => setCards((prev) => sortCards([...prev, ...created]))}
+        />
+
+        <div className="grid gap-4">
           <Card>
-            <h2 className="mb-4 flex items-center gap-2 font-semibold text-foreground">
+            <h2 className="mb-1.5 flex items-center gap-2 font-semibold text-foreground">
               <Plus size={17} className="text-primary" />
               Add a card
             </h2>
+            <p className="mb-3 text-xs text-muted">
+              Write both sides yourself. Use{" "}
+              <span className="font-medium text-foreground">New words</span> instead when
+              you only have the word and want AI to define it.
+            </p>
 
             <form onSubmit={handleCreateCard} className="grid gap-4">
               <Field label="Front">
@@ -398,9 +444,10 @@ export default function FlashcardStudyPage() {
             </div>
           </Card>
         </div>
+      </div>
 
-        {/* ---------- RIGHT: study + all cards ---------- */}
-        <div className="grid gap-5">
+      {/* ---------- Deck content: study + all cards ---------- */}
+      <div className="mt-8 grid gap-5">
           <Card>
             <h2 className="mb-4 font-semibold text-foreground">Study</h2>
 
@@ -443,13 +490,59 @@ export default function FlashcardStudyPage() {
           </Card>
 
           <section>
-            <h2 className="mb-3 text-lg font-semibold text-foreground">All cards</h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold text-foreground">
+                All cards
+                <span className="ml-2 text-sm font-normal text-muted">
+                  {isSearching
+                    ? `${filteredCards.length} of ${cards.length}`
+                    : cards.length}
+                </span>
+              </h2>
+
+              {cards.length > 0 && (
+                <div className="relative w-full sm:w-64">
+                  <Search
+                    size={14}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                  />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search front or back"
+                    aria-label="Search cards"
+                    className="pl-8"
+                  />
+                  {isSearching && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted hover:text-foreground"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {cards.length === 0 ? (
               <p className="text-sm text-muted">No cards in this deck yet.</p>
+            ) : filteredCards.length === 0 ? (
+              <EmptyState
+                icon={<Search size={22} />}
+                title={`No cards match “${search.trim()}”`}
+                description="Searching looks at both the front and the back."
+                action={
+                  <Button size="sm" variant="secondary" onClick={() => setSearch("")}>
+                    Clear search
+                  </Button>
+                }
+              />
             ) : (
               <div className="grid gap-3">
-                {cards.map((card, index) => (
+                {filteredCards.map((card) => (
                   <Card key={card.id}>
                     {editingId === card.id ? (
                       <div className="grid gap-3">
@@ -477,7 +570,9 @@ export default function FlashcardStudyPage() {
                     ) : (
                       <>
                         <div className="flex items-start justify-between gap-3">
-                          <Badge tone="neutral">#{index + 1}</Badge>
+                          {/* Position in the DECK, not in the filtered list, so
+                              searching does not renumber the cards. */}
+                          <Badge tone="neutral">#{cardNumberById.get(card.id) ?? 0}</Badge>
                           <div className="flex gap-1.5">
                             <Button
                               size="sm"
@@ -506,7 +601,6 @@ export default function FlashcardStudyPage() {
               </div>
             )}
           </section>
-        </div>
       </div>
 
       <Modal
