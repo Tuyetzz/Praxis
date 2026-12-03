@@ -168,14 +168,17 @@ sudo systemctl stop nginx
 sudo systemctl disable nginx
 ```
 
-**2. Pi-hole**
+**2. Pi-hole** (shows as `pihole-FTL` in `ss -tlnp`)
 
-Pi-hole is a **DNS** server and normally only uses port 53, so it usually is
-*not* the cause. Its web admin (lighttpd) may hold port 80 if you enabled it —
-note that would show `Server: lighttpd`, not `nginx`.
+If you enabled Pi-hole's web admin, its web server holds port 80. `ss` reports
+the owner as `pihole-FTL` rather than `lighttpd`, because FTL binds the socket
+for it — so do not be misled into thinking it is something else.
 
-Do **not** uninstall Pi-hole to free port 80; that breaks DNS for your whole
-network without fixing anything. Instead, move this stack to another port:
+Pi-hole is also the **DNS server for your whole network**, so:
+
+- **Do not uninstall or disable Pi-hole** to free port 80. That breaks DNS for
+  every device on the network without fixing anything.
+- Move this stack to another port instead:
 
 ```bash
 # .env.prod
@@ -184,6 +187,35 @@ HTTP_PORT=8080
 
 Then reach the app on `http://<pi-ip>:8080/`. Nothing else needs changing —
 nginx is the only service that publishes a port.
+
+> Confirming which case you are in:
+> ```bash
+> sudo ss -tlnp | grep ':80 '
+> systemctl is-active nginx    # "inactive" means it is not nginx
+> ```
+
+**3. An orphaned container from an earlier deploy**
+
+Container names changed when the project was renamed, so a stack deployed
+before that can leave a container holding port 80 that no current compose file
+knows about. Compose calls these *orphans*: it will not remove them on its own,
+and the port conflict looks identical to the two cases above.
+
+`docker ps -a` is what reveals this — the orphan is usually `Created` or
+`Restarting`, not `Up`:
+
+```bash
+docker ps -a --filter "name=nginx"
+```
+
+Clear them before bringing the stack up:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod down --remove-orphans
+```
+
+`--remove-orphans` is the part that matters; a plain `down` leaves them alone.
+Run it after any change to `container_name` in a compose file.
 
 ---
 
