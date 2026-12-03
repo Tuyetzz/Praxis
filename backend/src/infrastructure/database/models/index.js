@@ -17,6 +17,7 @@ const AnswerModel = require("./AnswerModel");
 const ResultSummaryModel = require("./ResultSummaryModel");
 const FlashcardDeckModel = require("./FlashcardDeckModel");
 const FlashcardModel = require("./FlashcardModel");
+const StagedWordModel = require("./StagedWordModel");
 const TypingTextModel = require("./TypingTextModel");
 const TypingResultModel = require("./TypingResultModel");
 const AuthSessionModel = require("./AuthSessionModel");
@@ -83,6 +84,10 @@ FlashcardDeckModel.belongsTo(UserModel, { foreignKey: "userId", as: "user" });
 FlashcardDeckModel.hasMany(FlashcardModel, { foreignKey: "deckId", as: "cards", onDelete: "CASCADE" });
 FlashcardModel.belongsTo(FlashcardDeckModel, { foreignKey: "deckId", as: "deck" });
 
+// Staged words (Word Inbox) live inside a deck, so they cascade with it.
+FlashcardDeckModel.hasMany(StagedWordModel, { foreignKey: "deckId", as: "stagedWords", onDelete: "CASCADE" });
+StagedWordModel.belongsTo(FlashcardDeckModel, { foreignKey: "deckId", as: "deck" });
+
 // 6. Typing
 UserModel.hasMany(TypingTextModel, { foreignKey: "authorId", as: "typingTexts", onDelete: "CASCADE" });
 TypingTextModel.belongsTo(UserModel, { foreignKey: "authorId", as: "author" });
@@ -110,6 +115,7 @@ module.exports = {
   ResultSummaryModel,
   FlashcardDeckModel,
   FlashcardModel,
+  StagedWordModel,
   TypingTextModel,
   TypingResultModel,
   AuthSessionModel,

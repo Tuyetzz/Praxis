@@ -314,6 +314,131 @@ failed.
 - Anyone who can view the deck (owner or public) may export it.
 - Newlines inside a card are collapsed to spaces to preserve one line per card.
 
+### Staged word (Word Inbox) — *planned*
+
+Not implemented yet. This is the agreed contract so the client and server can be
+built against it. See the "Word Inbox" section of the root `README.md` for the
+feature in context.
+
+Words are staged **inside a deck** — there is no global inbox and no `source`
+field. Promoting a word creates a card and removes the staged row.
+
+| Method | URL                                 | Body / Query                        | Permission           | Description                    |
+|--------|-------------------------------------|-------------------------------------|----------------------|--------------------------------|
+| POST   | /api/staged-words                   | { deckId, word, context? }          | `staged_word:create` | Stage one word                 |
+| GET    | /api/staged-words/deck/:deckId      | ?status=                            | `staged_word:view`   | List a deck's staged words     |
+| PUT    | /api/staged-words/:id               | { word?, context?, definition? }    | `staged_word:update` | Edit a staged word             |
+| DELETE | /api/staged-words/:id               | -                                   | `staged_word:delete` | Remove a staged word           |
+| POST   | /api/staged-words/define            | { ids, language }                   | `staged_word:define` | AI batch define                |
+| POST   | /api/staged-words/promote           | { ids }                             | `flashcard:create`   | Turn staged words into cards   |
+
+Static paths (`/define`, `/promote`, `/deck/:deckId`) must be declared **before**
+`/:id`.
+
+#### Data model — `staged_words`
+
+| Column | Type | Notes |
+|---|---|---|
+| `deckId` | UUID, required | Every query is scoped to it |
+| `word` | STRING(255), required | As captured — may be misspelled |
+| `context` | TEXT, nullable | Sentence it appeared in |
+| `status` | ENUM(`pending`,`defined`), default `pending` | No `added` — promoted rows are deleted |
+| `correctedWord` | STRING(255), nullable | AI's spelling fix, kept beside the original |
+| `definition` | TEXT, nullable | In the language requested |
+| `partOfSpeech` | STRING(50), nullable | Optional AI output |
+| `exampleSentence` | TEXT, nullable | Optional AI output |
+| `definitionLanguage` | STRING(50), nullable | Recorded per word, so a mixed list stays readable |
+| `capturedAt` | DATE, required | Set on create |
+| `definedAt` | DATE, nullable | When AI last defined it |
+
+Indexes: `deckId`, `(deckId, status)`, `(deckId, capturedAt)`. No `userId` column
+— ownership derives from the deck (`deck.userId === userId`), exactly as
+`CreateFlashcard` does it.
+
+#### `POST /api/staged-words/define`
+
+Request:
+
+```json
+{ "ids": ["uuid-1", "uuid-2"], "language": "vietnamese" }
+```
+
+Response — **nothing saved yet**:
+
+```json
+{
+  "results": [
+    {
+      "id": "uuid-1",
+      "word": "hornswagle",
+      "correctedWord": "hornswoggle",
+      "definition": "Lừa đảo, bịp bợm ai đó để lấy tiền.",
+      "partOfSpeech": "verb",
+      "exampleSentence": "He hornswoggled me out of ten dollars.",
+      "context": "That snake hornswaggled me!"
+    }
+  ],
+  "requested": 2,
+  "defined": 1,
+  "skipped": [{ "id": "uuid-2", "error": "Empty word." }],
+  "model": "deepseek/deepseek-chat",
+  "usage": { "prompt_tokens": 210, "completion_tokens": 180 }
+}
+```
+
+Like `/api/ai/generate-quiz` this **does not persist**. The client sends accepted
+results back via `PUT /api/staged-words/:id`, then promotes. Keeping "generate"
+and "save" separable is what makes the review step meaningful.
+
+#### `POST /api/staged-words/promote`
+
+Request:
+
+```json
+{ "ids": ["uuid-1", "uuid-3"] }
+```
+
+Response:
+
+```json
+{
+  "promoted": 2,
+  "cards": [{ "id": "card-uuid-1", "frontText": "hornswoggle", "backText": "Lừa đảo…" }],
+  "skipped": [{ "id": "uuid-9", "error": "Word has no definition yet." }]
+}
+```
+
+- Takes no `deckId`: each staged word already knows its deck. The usecase derives
+  it, verifies ownership, and rejects ids spanning more than one deck.
+- Creates all cards **and deletes the staged rows in one transaction**, so there
+  is no half-finished state.
+- Cards append after the deck's highest existing `order`, matching
+  `ImportFlashcardsFromFile`.
+- Only words with status `defined` and a non-empty definition are promoted — a
+  card with an empty back would fail `Flashcard.validate()` anyway.
+
+**Back text composition.** When a word is promoted the back is built from the
+parts that exist, in a fixed order so cards look consistent:
+
+```
+<definition>
+
+e.g. <exampleSentence>
+<partOfSpeech>
+```
+
+Empty parts are omitted rather than leaving blank lines. The card stays
+two-sided — optional data is folded into the back rather than adding columns.
+
+#### Limits and errors
+
+- **Batch cap: 25 words** per `define` and per `promote`.
+- Reuses the AI error mapping from `AIController`: `503` without
+  `OPENROUTER_API_KEY`, `504` on timeout, `502` on provider failure or truncated
+  output, `400` on validation failure or detected prompt injection.
+- Reuses `aiRateLimiter` (10 requests / 15 min per user) rather than adding a
+  second limiter, so the AI budget is global across AI features.
+
 ### Attempt
 
 | Method | URL                              | Body                                                       | Description                   |

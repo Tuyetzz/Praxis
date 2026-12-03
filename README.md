@@ -21,9 +21,54 @@ flashcards · typing trainer with leaderboards.
 | **Auto-grading** | Four question types — single choice, multiple choice, true/false, fill-in-the-blank — graded automatically on submit. |
 | **AI generation** | Describe a topic or paste source material and generate a question set, review it, then save it to a chapter. |
 | **Flashcards** | Personal or public decks, flip-card study mode, bulk import/export via `.txt`, `.csv`, `.xlsx` or `.json`. |
+| **Word Inbox** *(planned)* | Stage words into a deck while gaming or reading (~2s each), then AI-define them in a batch later. |
 | **Typing trainer** | Curated and user-authored passages, WPM/accuracy tracking, per-text leaderboards, AI text summarisation. |
 | **RBAC** | 38 permission slugs across roles, cached in Redis with a database fallback. |
 | **Soft delete** | Every resource is soft-deleted by default, with restore endpoints and admin views that can include or show only deleted rows. |
+
+## Word Inbox (planned)
+
+Vocabulary capture is split into two moments with different effort budgets,
+because creating a *complete* flashcard in the moment is the expensive part:
+
+| Moment | Effort | What happens |
+|---|---|---|
+| **Capture** — during the game/film | ~2 seconds | Save the bare word into the open deck. No definition, no decision. |
+| **Process** — later, when you're free | relaxed | AI defines the staged words in one batch, you review and edit, then they become real flashcards. |
+
+A session looks like this:
+
+```
+open deck "RDR2 Vocab"  →  play  →  capture words as they come up
+                        →  after playing, "Define all"  →  review  →  promote
+                        →  study them as normal cards
+```
+
+**Design decisions worth knowing:**
+
+- **Staging lives inside the deck**, not in a global inbox. A deck already *is* a
+  named bucket of words, so the deck title carries the grouping. There is no
+  `source` field to create, rename or filter by.
+- **No `added` status.** Promoting a word creates the card and deletes the staged
+  row in one transaction, so a word is never stored twice.
+- **`define` does not persist.** It returns proposals for review, mirroring the
+  AI question-generation flow. Discarding a proposal returns the word to
+  `pending` rather than deleting the capture.
+- **A card stays two-sided**: front and back. Optional extras (example sentence,
+  part of speech) are folded into the back text rather than adding fields — the
+  same word can mean different things in general versus specialist use, so the
+  definition language is the user's choice rather than a fixed target.
+- **Voice input is optional.** Push-to-talk via the Web Speech API, hidden where
+  unsupported. Typing is always the primary path.
+
+The API contract and data model are in
+[backend/README.md](backend/README.md#staged-word-word-inbox---planned); the
+remaining work and open decisions are tracked in [TODO.md](TODO.md).
+
+**Future idea (not in scope):** a browser extension for Brave/Chrome/Firefox to
+capture a word from any page without switching tabs. The API is already plain
+JSON over HTTP; it would need a CORS origin added and its own sign-in, since an
+extension cannot read the web app's `localStorage`.
 
 ## Tech stack
 
