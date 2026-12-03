@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Check, Loader2, Mic, Plus, Sparkles, Trash2 } from "lucide-react";
 import Card from "./ui/Card";
 import Alert from "./ui/Alert";
 import Badge from "./ui/Badge";
 import Button from "./ui/Button";
 import { Field, Input, Select, Textarea } from "./ui/Field";
 import { EmptyState } from "./ui/States";
+import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import {
   createStagedWord,
   defineStagedWords,
@@ -77,6 +78,11 @@ export default function StagedWordsPanel({ deckId, cards, onCardsCreated }: Prop
   const [saving, setSaving] = useState(false);
   const wordRef = useRef<HTMLInputElement>(null);
 
+  // Speech-to-text. Runs entirely in the browser; nothing is uploaded. The
+  // transcript lands in the word input as editable text — recognition is
+  // approximate, so the user always confirms before saving.
+  const speech = useSpeechRecognition({ lang: "en-US" });
+
   const [language, setLanguage] = useState(readStoredLanguage);
   const [defining, setDefining] = useState(false);
   const [promoting, setPromoting] = useState(false);
@@ -116,6 +122,15 @@ export default function StagedWordsPanel({ deckId, cards, onCardsCreated }: Prop
 
   const pendingWords = useMemo(() => words.filter((w) => w.status === "pending"), [words]);
 
+  // Copy each finished transcript into the word input. Done in an effect rather
+  // than writing state during recognition so the user can freely edit the text
+  // afterwards without it being overwritten mid-typing.
+  useEffect(() => {
+    if (speech.transcript) {
+      setWord(speech.transcript);
+    }
+  }, [speech.transcript]);
+
   /**
    * Duplicate hint. Not a block: the user may genuinely want a second card with
    * different context. Both lists are already loaded, so this costs no request.
@@ -154,6 +169,7 @@ export default function StagedWordsPanel({ deckId, cards, onCardsCreated }: Prop
       setWords((prev) => [created, ...prev]);
       setWord("");
       setContext("");
+      speech.reset();
       wordRef.current?.focus();
     } catch (e: unknown) {
       setError(extractErrorMessage(e, "Could not save the word."));
@@ -308,17 +324,46 @@ export default function StagedWordsPanel({ deckId, cards, onCardsCreated }: Prop
         </p>
 
         <form onSubmit={handleCapture} className="grid gap-3">
-          <Field label="Word" hint={duplicateHint ?? "Misspellings are fine — AI corrects them later."}>
+          <Field
+            label="Word"
+            hint={
+              speech.listening
+                ? "Listening — say the word, then press stop."
+                : duplicateHint ?? "Misspellings are fine — AI corrects them later."
+            }
+            error={speech.error}
+          >
             {({ id, describedBy }) => (
-              <Input
-                id={id}
-                ref={wordRef}
-                aria-describedby={describedBy}
-                value={word}
-                onChange={(e) => setWord(e.target.value)}
-                placeholder="e.g. ornery"
-                autoComplete="off"
-              />
+              <div className="flex gap-2">
+                <Input
+                  id={id}
+                  ref={wordRef}
+                  aria-describedby={describedBy}
+                  value={word}
+                  onChange={(e) => setWord(e.target.value)}
+                  placeholder="e.g. ornery"
+                  autoComplete="off"
+                  className="flex-1"
+                />
+
+                {/* Hidden entirely where the browser has no Web Speech API
+                    (Firefox, some iOS browsers) rather than shown disabled —
+                    a dead button invites repeated clicking. The OS keyboard's
+                    own dictation still works there. */}
+                {speech.supported && (
+                  <Button
+                    type="button"
+                    variant={speech.listening ? "danger" : "secondary"}
+                    onClick={() => (speech.listening ? speech.stop() : speech.start())}
+                    disabled={saving}
+                    aria-label={speech.listening ? "Stop listening" : "Dictate the word"}
+                    title={speech.listening ? "Stop listening" : "Dictate the word"}
+                    className="!px-3"
+                  >
+                    <Mic size={16} className={speech.listening ? "animate-pulse" : ""} />
+                  </Button>
+                )}
+              </div>
             )}
           </Field>
 
