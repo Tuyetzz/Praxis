@@ -18,7 +18,7 @@
 | Làm bài | `start` → lưu đáp án từng câu → `submit` (chấm điểm ngay) → xem lại `grade`. Mode `exam`/`practice`, paging theo cụm câu, đảo câu/đảo đáp án, hẹn giờ hết hạn. |
 | Auto-submit | Job mỗi 60 giây tự nộp các attempt quá hạn (bật bằng `AUTO_SUBMIT_ENABLED=true`). |
 | Import câu hỏi | Upload file Kahoot / Quizizz (`.xlsx`, `.xls`, `.csv`, `.json`), tự nhận dạng format theo header. |
-| Flashcard | Deck (private/public) + card CRUD. |
+| Flashcard | Deck (private/public) + card CRUD. |0
 | Typing | Bài luyện gõ + kết quả (wpm/accuracy/errorTags) + leaderboard. Có endpoint proxy gọi service AI bên ngoài để tóm tắt văn bản. |
 
 ---

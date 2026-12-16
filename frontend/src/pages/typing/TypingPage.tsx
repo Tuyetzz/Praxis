@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { BookOpen, RotateCcw, Sparkles } from "lucide-react";
 import { createTypingResult } from "../../api/typingResults";
-import { getPublicTypingTexts } from "../../api/typingTexts";
+import { getMyTypingTexts, getPublicTypingTexts } from "../../api/typingTexts";
 import type { TypingText } from "../../types/typingText";
 import PageShell from "../../components/PageShell";
 import Card from "../../components/ui/Card";
@@ -73,6 +73,19 @@ function buildErrorTags(input: string, mistakes: number[]) {
   return Object.keys(tags).length ? tags : undefined;
 }
 
+/**
+ * Collapse every run of whitespace to a single space.
+ *
+ * Passages are created in a textarea and can arrive with newlines or runs of
+ * spaces. The typing logic compares one character at a time and the input can
+ * never produce a newline (Enter is a multi-character key), so a raw newline
+ * would leave the user unable to advance past it. Normalising on load keeps
+ * the passage typeable and its rendered width predictable.
+ */
+function normalizePassage(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 export default function TypingPage() {
   const navigate = useNavigate();
   const [activeText, setActiveText] = useState<TypingText | null>(null);
@@ -95,35 +108,57 @@ export default function TypingPage() {
   const startedAtRef = useRef<number | null>(null);
   const submitLockRef = useRef(false);
 
+  // The passage handed over by "Choose passage", read once.
+  //
+  // This must NOT be read inside the mount effect: that effect clears the
+  // localStorage key, and StrictMode runs the effect twice in development.
+  // The second run would then find no stored passage and load a random one,
+  // silently replacing the passage the user just picked. Reading it here
+  // (a pure read, no side effect) gives both runs the same value.
+  const [pendingText] = useState<TypingText | null>(() => getStoredTypingText());
+
   useEffect(() => {
     let mounted = true;
-    const storedText = getStoredTypingText();
 
     async function loadDefaultText() {
-      try {
-        const publicTexts = await getPublicTypingTexts();
-        if (!mounted) return;
-        if (publicTexts.length > 0) {
-          const randomText = publicTexts[Math.floor(Math.random() * publicTexts.length)];
-          setActiveText(randomText);
-          setParagraph(randomText.content);
-          setLoadingText(false);
-          return;
-        }
-      } catch {
-        if (!mounted) return;
+      // Draw from the user's own passages as well as the shared public pool.
+      // Only reading /public meant a user with private passages of their own
+      // always landed on the built-in text, because /public was empty.
+      //
+      // allSettled rather than all: if one endpoint is unavailable the other
+      // still contributes, instead of both being discarded.
+      const [publicResult, mineResult] = await Promise.allSettled([
+        getPublicTypingTexts(),
+        getMyTypingTexts(),
+      ]);
+
+      if (!mounted) return;
+
+      const byId = new Map<string, TypingText>();
+      for (const result of [publicResult, mineResult]) {
+        if (result.status !== "fulfilled") continue;
+        // A passage can be both mine and public — dedupe so it is not weighted
+        // twice in the random pick.
+        for (const text of result.value) byId.set(text.id, text);
       }
 
-      const fallback = LOCAL_DEFAULT_TEXTS[Math.floor(Math.random() * LOCAL_DEFAULT_TEXTS.length)];
-      setActiveText(fallback);
-      setParagraph(fallback.content);
+      const candidates = [...byId.values()];
+
+      const chosen =
+        candidates.length > 0
+          ? candidates[Math.floor(Math.random() * candidates.length)]
+          : LOCAL_DEFAULT_TEXTS[Math.floor(Math.random() * LOCAL_DEFAULT_TEXTS.length)];
+
+      setActiveText(chosen);
+      setParagraph(normalizePassage(chosen.content));
       setLoadingText(false);
     }
 
-    if (storedText) {
-      setActiveText(storedText);
-      setParagraph(storedText.content);
+    if (pendingText) {
+      setActiveText(pendingText);
+      setParagraph(normalizePassage(pendingText.content));
       setLoadingText(false);
+      // Consume the handoff so a later visit starts from a fresh passage.
       localStorage.removeItem("selectedTypingText");
     } else {
       loadDefaultText();
@@ -132,7 +167,7 @@ export default function TypingPage() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [pendingText]);
 
   // Timer: runs while typing is active and at least one character is entered.
   useEffect(() => {
@@ -303,13 +338,16 @@ export default function TypingPage() {
       </div>
 
       <Card className="mb-5">
-        <p className="mb-5 font-mono text-xl leading-relaxed tracking-wide sm:text-2xl">
+        {/* break-words is the last-resort guard: a single token longer than the
+            card would otherwise push the passage out of the card sideways.
+            The passage itself is normalised on load, so plain spacing applies. */}
+        <p className="mb-5 break-words font-mono text-xl leading-relaxed tracking-wide sm:text-2xl">
           {loadingText ? (
             <span className="text-muted">Loading passage...</span>
           ) : (
             paragraph.split("").map((char, index) => (
               <span key={index} className={`${getCharClass(index)} rounded-sm px-0.5`}>
-                {char === " " ? " " : char}
+                {char}
               </span>
             ))
           )}
