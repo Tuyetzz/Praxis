@@ -54,8 +54,8 @@ sudo usermod -aG docker $USER    # log out and back in for this to apply
 **1. Get the code onto the Pi**
 
 ```bash
-git clone <your-repo-url> quizweb
-cd quizweb
+git clone <your-repo-url> Praxis
+cd Praxis
 ```
 
 **2. Create the production env file**
@@ -107,6 +107,9 @@ initialises the data directory on first boot.
 http://<pi-ip>/
 ```
 
+Use `http://<pi-ip>:8080/` instead if you set `HTTP_PORT=8080` (see
+[Port 80 already taken?](#port-80-already-taken)).
+
 Log in with the `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` you set.
 
 ---
@@ -130,15 +133,114 @@ docker compose -f docker-compose.prod.yml down -v
 
 ### Updating after a code change
 
+**1. On your machine — push the code**
+
 ```bash
-git pull
+git checkout dev
+git add -A
+git commit -m "feat: ..."
+git push origin dev
+```
+
+Open a PR into `main`. The Pi deploys `main`, so the change is not live until it
+is merged.
+
+**2. On the Pi — pull, rebuild, restart**
+
+```bash
+cd ~/Praxis
+git pull origin main
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
 
-Only changed images rebuild. If you changed backend code, remember the schema:
-`sequelize.sync({ alter: false })` runs at boot and **does not** migrate existing
-tables. Adding a column to a model means `ALTER TABLE` by hand on the Pi, or
-`down -v` and re-seeding (which wipes data).
+`--build` is what picks up a code change. Plain `up -d` reuses the image already
+on disk, so the new code never reaches the container.
+
+**Which command do you actually need?**
+
+| What changed | Command |
+|---|---|
+| Application code (`frontend/src`, `backend/src`) | `up -d --build` |
+| `Dockerfile`, `Dockerfile.prod` | `up -d --build` |
+| `.env.prod` | `up -d` |
+| `docker-compose.prod.yml` | `up -d` |
+| Nothing, just restart a service | `restart <service>` |
+
+Compose recreates only the containers whose configuration or image changed; the
+rest keep running untouched.
+
+**Always pass `-f` and `--env-file`.** The defaults are `docker-compose.yml` and
+`.env`, which are the *development* settings. A bare `docker compose up -d` on
+the Pi starts the wrong stack.
+
+**3. Verify**
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps
+curl -s http://localhost:8080/api/health
+```
+
+All five services must read `healthy`, and `/api/health` must report
+`"status":"ok"`.
+
+**Permissions seed themselves.** The backend container starts with
+`npm run seed:system && node src/server.js`, so a new permission slug added in
+`domain/constants/permissions.js` is written to the database on the next
+recreate. No manual step.
+
+**Database schema does not.** `sequelize.sync({ alter: false })` runs at boot
+and **does not** migrate existing tables. Adding a column to a model means
+`ALTER TABLE` by hand on the Pi, or `down -v` and re-seeding (which wipes data).
+
+---
+
+### When the containers get messy
+
+If `ps` shows names you do not recognise — `praxis_mysql` next to
+`praxis-mysql-1`, or a hash prefix such as `477f3e8ba4c7_praxis_backend` — those
+are containers left over from an older compose file. `up` will not remove them,
+and they can block startup with errors like:
+
+```
+dependency failed to start: container praxis-backend-1 has no healthcheck configured
+```
+
+Clear them and start again:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod down --remove-orphans
+docker ps -a --format '{{.Names}}' | grep -i praxis      # should print nothing
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+```
+
+If anything survives, remove it by name: `docker rm -f <name>`.
+
+`down` keeps the volumes, so the database survives. Only `down -v` deletes data.
+
+**The five names you should see:**
+
+| Service | Container |
+|---|---|
+| mysql | `praxis-mysql-1` |
+| redis | `praxis-redis-1` |
+| backend | `praxis-backend-1` |
+| frontend | `praxis-frontend-1` |
+| nginx | `praxis_nginx` |
+
+nginx is the only service with an explicit `container_name`, which is why it is
+the only one with an underscore. Any other underscore name (`praxis_mysql`,
+`praxis_backend`, ...) is a leftover.
+
+### Rolling back
+
+```bash
+cd ~/Praxis
+git log --oneline -5
+git checkout <previous-commit>
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+```
+
+Return to the branch afterwards with `git checkout main`.
 
 ---
 
